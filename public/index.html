@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call the Village Elder — Voice NPC (Twilio ConversationRelay)</title>
+<style>
+  :root{--bg:#171310;--card:#241d17;--ink:#f5ead9;--mut:#c9b498;--acc:#ffb7c5;--acc2:#9fd8a8;--line:#4a3a2c}
+  *{box-sizing:border-box}body{margin:0;font-family:Georgia,'Times New Roman',serif;background:radial-gradient(1000px 500px at 50% -10%,#4a2c35,var(--bg));color:var(--ink)}
+  .wrap{max-width:980px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:34px;margin:8px 0 4px}.sub{color:var(--mut);margin:0 0 18px;line-height:1.5}
+  .grid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+  #log{height:380px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+  .msg{max-width:85%;padding:10px 13px;border-radius:14px;line-height:1.5;white-space:pre-wrap}
+  .npc{background:#37281f;border:1px solid var(--line);align-self:flex-start}
+  .me{background:#5b3442;align-self:flex-end}.who{font-size:12px;color:var(--acc);letter-spacing:.08em;text-transform:uppercase}
+  .row{display:flex;gap:8px;margin-top:12px}input{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:#171310;color:var(--ink);font-size:16px}
+  button{padding:12px 16px;border-radius:10px;border:1px solid var(--line);background:#37281f;color:var(--ink);cursor:pointer;font-size:15px}
+  button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#3a1620;border:none;font-weight:bold}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.chips button{padding:8px 11px;font-size:13px;border-radius:999px}
+  .kv{color:var(--mut);line-height:1.9}.kv b{color:var(--ink)}
+  .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.keys button{font-size:18px;padding:12px}
+  #proto{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:var(--acc2);height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+  .badge{display:inline-block;padding:3px 9px;border-radius:999px;border:1px solid var(--acc2);color:var(--acc2);font-size:12px;margin-right:6px}
+  label{color:var(--mut);font-size:14px}
+</style>
+</head>
+<body><div class="wrap">
+  <div><span class="badge">Twilio ConversationRelay</span><span class="badge">LLM NPC</span><span class="badge">Wilds of Taoyuan</span></div>
+  <h1>🌸 Call the Village Elder</h1>
+  <p class="sub">Old Bamboo, elder of Bamboo Sprout Village, answers the phone. On a real call, Twilio ConversationRelay streams your speech to this server and speaks his replies; this page is the same brain in your browser — talk by text or microphone, try the keypad, and take his quest.</p>
+  <div class="grid">
+    <div class="card">
+      <div id="log"></div>
+      <div class="row">
+        <input id="box" placeholder="Say something to Old Bamboo… (English or 中文)" autocomplete="off">
+        <button id="mic" title="Voice input">🎙️</button>
+        <button class="primary" id="send">Send</button>
+      </div>
+      <div class="chips" id="chips"></div>
+      <p><label><input type="checkbox" id="speak" checked> 🔊 Speak replies aloud</label>
+         &nbsp;<button id="reset" style="padding:6px 10px;font-size:13px">↺ New call</button></p>
+    </div>
+    <div>
+      <div class="card"><h3 style="margin-top:0">📜 Village ledger</h3><div class="kv" id="state">Calling the village…</div>
+        <h3>☎️ Keypad (DTMF)</h3><div class="keys" id="keys"></div>
+        <p class="kv" style="font-size:13px">1 = herb field · 2 = river market · 0 = don't hang up</p></div>
+      <div class="card" style="margin-top:16px"><h3 style="margin-top:0">🔌 Relay protocol log</h3>
+        <p class="kv" style="font-size:13px">The exact JSON this server exchanges with Twilio on a phone call:</p>
+        <div id="proto"></div></div>
+    </div>
+  </div>
+  <p class="sub" style="margin-top:18px">Judges: dial the number on our Devpost page to talk to Old Bamboo by phone, or use this demo. Source + setup in the README.</p>
+</div>
+<script>
+const sid = 'web-' + Math.random().toString(36).slice(2, 9);
+const log = document.getElementById('log'), box = document.getElementById('box');
+const proto = document.getElementById('proto');
+const GREETING = "Well now, a voice from beyond the bamboo grove! I am Old Bamboo, elder of Bamboo Sprout Village. Who might you be, traveler?";
+const SUGGESTIONS = ["Hello! My name is Alex", "Tell me about your village", "Who is Wanwan?", "Give me a quest", "Yes, I will fetch the moonpetal", "I found the moonpetal!", "你好，我叫小明", "给我一个任务", "Goodbye"];
+function add(who, text, cls){ const d=document.createElement('div'); d.className='msg '+cls;
+  d.innerHTML='<div class="who">'+who+'</div>'; d.append(document.createTextNode(text));
+  log.append(d); log.scrollTop=log.scrollHeight; }
+function plog(dir, obj){ proto.textContent += dir+' '+JSON.stringify(obj)+'\n'; proto.scrollTop=proto.scrollHeight; }
+function speak(text){ if(!document.getElementById('speak').checked || !window.speechSynthesis) return;
+  speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text);
+  u.lang=/[\u4e00-\u9fff]/.test(text)?'zh-CN':'en-US'; u.rate=.95; u.pitch=.8; speechSynthesis.speak(u); }
+function showState(s){ if(!s) return; document.getElementById('state').innerHTML =
+  'Traveler: <b>'+(s.name||'unknown yet')+'</b><br>Quest: <b>'+s.questLabel+'</b><br>Inventory: <b>'+
+  (s.inventory.join(', ')||'empty')+'</b><br>Turns: <b>'+s.turns+'</b>'; }
+async function post(path, body){ const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); return r.json(); }
+async function send(text){
+  text=(text||box.value).trim(); if(!text) return; box.value='';
+  add('You', text, 'me'); plog('Twilio → app', {type:'prompt', voicePrompt:text, last:true});
+  const r = await post('/api/chat', {message:text, sessionId:sid});
+  plog('app → Twilio', {type:'text', token:r.reply, last:true, source:r.source});
+  add('Old Bamboo 🎋', r.reply, 'npc'); showState(r.state); speak(r.reply);
+}
+document.getElementById('send').onclick=()=>send();
+box.addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+const chips=document.getElementById('chips');
+SUGGESTIONS.forEach(s=>{const b=document.createElement('button');b.textContent=s;b.onclick=()=>send(s);chips.append(b)});
+const keys=document.getElementById('keys');
+'123456789*0#'.split('').forEach(k=>{const b=document.createElement('button');b.textContent=k;
+  b.onclick=async()=>{ plog('Twilio → app',{type:'dtmf',digit:k});
+    const r=await post('/api/dtmf',{digit:k,sessionId:sid});
+    plog('app → Twilio',{type:'text',token:r.reply,last:true});
+    add('Old Bamboo 🎋',r.reply,'npc'); showState(r.state); speak(r.reply); };
+  keys.append(b)});
+document.getElementById('reset').onclick=async()=>{ await post('/api/reset',{sessionId:sid});
+  log.innerHTML=''; proto.textContent=''; start(); };
+document.getElementById('mic').onclick=()=>{
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){ alert('Voice input needs Chrome/Edge. Typing works everywhere.'); return; }
+  const rec=new SR(); rec.lang='en-US'; rec.interimResults=false;
+  rec.onresult=e=>send(e.results[0][0].transcript);
+  rec.onerror=()=>alert('Microphone blocked or no speech heard — try typing.');
+  rec.start(); box.placeholder='Listening… speak now'; rec.onend=()=>box.placeholder='Say something to Old Bamboo…'; };
+function start(){ plog('Twilio → app',{type:'setup',callSid:'CA-demo',from:'+1•••',customParameters:{npc:'old-bamboo'}});
+  add('Old Bamboo 🎋', GREETING, 'npc'); showState({name:null,questLabel:'No quest yet — ask about Wanwan or a quest',inventory:[],turns:0}); }
+start();
+</script></body></html>
